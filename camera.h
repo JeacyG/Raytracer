@@ -1,6 +1,7 @@
 #ifndef CAMERA_H
 #define CAMERA_H
 
+#include <mutex>
 #include <thread>
 
 #include "utils.h"
@@ -26,20 +27,26 @@ public:
     void render(const hittable& world) {
         initialize();
 
+        framebuffer.resize(image_height);
+
+        int num_threads = std::thread::hardware_concurrency();
+        if (num_threads == 0) {
+            num_threads = 4;
+        }
+
+        std::vector<std::thread> threads;
+        for (int i = 0; i < num_threads; i++) {
+            threads.emplace_back(&camera::render_row, this, std::ref(world), i, num_threads);
+        }
+
+        for (auto& thread : threads) {
+            thread.join();
+        }
 
         std::ofstream image("image.ppm");
         image << "P3\n" << image_width << " " << image_height << "\n255\n";
         for (int y = 0; y < image_height; y++) {
-            const int percentage = int(double(y) / image_height * 100.0);
-            std::cout << "\rRaytracer: " << std::flush << percentage << "%" << std::flush;
-            for (int x = 0; x < image_width; x++) {
-                vec3 pixel_color(0, 0, 0);
-                for (int sample = 0; sample < samples_per_pixel; sample++) {
-                    ray r = get_ray(x, y);
-                    pixel_color += ray_color(r, max_depth, world);
-                }
-                write_color(image, pixel_samples_scale * pixel_color);
-            }
+            image << framebuffer[y];
         }
 
         image.close();
@@ -75,7 +82,26 @@ private:
     }
 
     void render_row(const hittable& world, const int thread_id, const int num_threads) {
+        for (int y = thread_id; y < image_height; y += num_threads) {
+            std::ostringstream row_stream;
 
+            for (int x = 0; x < image_width; x++) {
+                vec3 pixel_color(0, 0, 0);
+                for (int sample = 0; sample < samples_per_pixel; sample++) {
+                    ray r = get_ray(x, y);
+                    pixel_color += ray_color(r, max_depth, world);
+                }
+                write_color(row_stream, pixel_samples_scale * pixel_color);
+            }
+            framebuffer[y] = row_stream.str();
+
+            const int done = ++rows_done;
+            if (done % 10 == 0 || done == image_height) {
+                const int percentage = int(double(done) / image_height * 100.0);
+                std::lock_guard<std::mutex> lock(cout_mutex);
+                std::cout << "\rRaytracer: " << percentage << "%" << std::flush;
+            }
+        }
     }
 
     ray get_ray(const int x, const int y) const {
@@ -130,6 +156,8 @@ private:
     vec3 defocus_disk_v;
 
     std::vector<std::string> framebuffer;
+    std::atomic<int> rows_done {0};
+    std::mutex cout_mutex;
 };
 
 #endif //CAMERA_H

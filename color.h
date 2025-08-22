@@ -13,7 +13,7 @@ inline double linear_to_gamma(const double linear_value) {
     return 0.0;
 }
 
-inline void write_color(std::ofstream& out, const vec3& pixel_color) {
+inline void write_color(std::ostream& out, const vec3& pixel_color) {
     double r = pixel_color[0];
     double g = pixel_color[1];
     double b = pixel_color[2];
