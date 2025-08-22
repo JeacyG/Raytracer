@@ -120,8 +120,24 @@ inline vec3 random_on_hemisphere(const vec3& normal) {
     return -on_unit_sphere;
 }
 
+inline vec3 random_in_unit_disk() {
+    while (true) {
+        const vec3 p = vec3(random_double(-1, 1), random_double(-1, 1), 0);
+        if (p.length_squared() < 1) {
+            return p;
+        }
+    }
+}
+
 inline vec3 reflect(const vec3& v, const vec3& n) {
     return v - 2 * dot(v, n) * n;
+}
+
+inline vec3 refract(const vec3& uv, const vec3& n, const double eta) {
+    const double cos_theta = fmin(dot(-uv, n), 1.0);
+    const vec3 perp = eta * (uv + cos_theta * n);
+    const vec3 para = -sqrt(fabs(1.0 - perp.length_squared())) * n;
+    return perp + para;
 }
 
 #endif //VEC3_H

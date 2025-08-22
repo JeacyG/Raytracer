@@ -1,6 +1,8 @@
 #ifndef CAMERA_H
 #define CAMERA_H
 
+#include <thread>
+
 #include "utils.h"
 #include "hittable.h"
 #include "material.h"
@@ -11,16 +13,22 @@ public:
     camera() : image_width(1920), image_height(1080) {}
     camera(const int width, const int height) : image_width(width), image_height(height) {}
 
-    int samples_per_pixel = 512;
+    int samples_per_pixel = 100;
     int max_depth = 16;
+    double vfov = 90;
+    vec3 lookfrom = vec3(0, 0, 0);
+    vec3 lookat = vec3(0, 0, -1);
+    vec3 vup = vec3(0, 1, 0);
+
+    double defocus_angle = 0;
+    double focus_dist = 10;
 
     void render(const hittable& world) {
         initialize();
 
+
         std::ofstream image("image.ppm");
-
         image << "P3\n" << image_width << " " << image_height << "\n255\n";
-
         for (int y = 0; y < image_height; y++) {
             const int percentage = int(double(y) / image_height * 100.0);
             std::cout << "\rRaytracer: " << std::flush << percentage << "%" << std::flush;
@@ -40,21 +48,34 @@ public:
 private:
 
     void initialize() {
-        constexpr double focal_length = 1.0;
-        constexpr double viewport_height = 2.0;
-        const double viewport_width = viewport_height * (double(image_width)/image_height);
-        center = vec3(0, 0, 0);
+        pixel_samples_scale = 1.0 / samples_per_pixel;
+        center = lookfrom;
 
-        const vec3 viewport_u = vec3(viewport_width, 0, 0);
-        const vec3 viewport_v = vec3(0, -viewport_height, 0);
+        const double theta = degrees_to_radians(vfov);
+        const double h = tan(theta / 2);
+        const double viewport_height = 2 * h * focus_dist;
+        const double viewport_width = viewport_height * (double(image_width)/image_height);
+
+        w = unit_vector(lookfrom - lookat);
+        u = unit_vector(cross(vup, w));
+        v = cross(w, u);
+
+        const vec3 viewport_u = viewport_width * u;
+        const vec3 viewport_v = viewport_height * -v;
 
         pixel_delta_u = viewport_u / image_width;
         pixel_delta_v = viewport_v / image_height;
 
-        pixel_samples_scale = 1.0 / samples_per_pixel;
-
-        const vec3 viewport_upper_left = center - vec3(0, 0, focal_length) - viewport_u/2 - viewport_v/2;
+        const vec3 viewport_upper_left = center - (focus_dist * w) - viewport_u/2 - viewport_v/2;
         pixel0_loc = viewport_upper_left + 0.5 * (pixel_delta_u + pixel_delta_v);
+
+        const double defocus_radius = focus_dist * tan(degrees_to_radians(defocus_angle / 2));
+        defocus_disk_u = u * defocus_radius;
+        defocus_disk_v = v * defocus_radius;
+    }
+
+    void render_row(const hittable& world, const int thread_id, const int num_threads) {
+
     }
 
     ray get_ray(const int x, const int y) const {
@@ -63,7 +84,7 @@ private:
                             + ((x + offset.x()) * pixel_delta_u)
                             + ((y + offset.y()) * pixel_delta_v);
 
-        const vec3 ray_origin = center;
+        const vec3 ray_origin = (defocus_angle <= 0) ? center : defocus_disk_sample();
         const vec3 ray_direction = pixel_sample - ray_origin;
 
         return ray(ray_origin, ray_direction);
@@ -71,6 +92,11 @@ private:
 
     static vec3 sample_square() {
         return vec3(random_double() - 0.5, random_double() - 0.5, 0);
+    }
+
+    vec3 defocus_disk_sample() const {
+        const vec3 p = random_in_unit_disk();
+        return center + (p[0] * defocus_disk_u) + (p[1] * defocus_disk_v);
     }
 
     static vec3 ray_color(const ray& r, const int depth, const hittable& world) {
@@ -99,6 +125,11 @@ private:
     vec3 pixel0_loc;
     vec3 pixel_delta_u;
     vec3 pixel_delta_v;
+    vec3 u, v, w;
+    vec3 defocus_disk_u;
+    vec3 defocus_disk_v;
+
+    std::vector<std::string> framebuffer;
 };
 
 #endif //CAMERA_H
